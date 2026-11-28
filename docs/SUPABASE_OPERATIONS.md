@@ -10,10 +10,10 @@ No customer accounts or orders were created during deployment.
 
 ## Database state for 1.1.6
 
-Production has all 32 migrations through `20261009151549_customer_order_numbers`.
-The pending repository migrations are
-`20261121171338_delivery_radius.sql` and
-`20261128063704_staff_email_verification.sql`. The installed app can use the existing
+Production has the 32 migrations through `20261009151549_customer_order_numbers`
+and the staff migrations `20261128165509_staff_email_verification.sql` and
+`20261128165519_staff_order_bill_revisions.sql`.
+The `20261121171338_delivery_radius.sql` migration is pending. The installed app can use the existing
 production checkout and store-sync APIs. It uses the store's configured PIN
 codes until the server publishes the delivery origin.
 
