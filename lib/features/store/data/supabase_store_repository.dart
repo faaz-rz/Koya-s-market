@@ -829,6 +829,7 @@ class SupabaseStoreRepository {
         .cast<Map<String, dynamic>>();
     return CustomerOrder(
       id: row['id'] as String,
+      customerId: row['user_id'] as String?,
       reference: 'KOY${row['order_number']}',
       customerOrderNumber: (row['customer_order_number'] as num?)?.toInt(),
       items: itemRows

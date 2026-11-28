@@ -21,9 +21,10 @@ import '../../auth/data/auth_repository.dart';
 import '../../checkout/models/checkout_models.dart';
 import '../../offers/models/store_offer.dart';
 import '../analytics/admin_sales_analytics.dart';
+import '../widgets/customer_order_directory.dart';
+import '../widgets/order_bill_dialog.dart';
 import '../widgets/stock_quantity_editor.dart';
 import '../widgets/staff_order_alert_bar.dart';
-import '../printing/order_bill_printer.dart';
 import '../widgets/resource_usage_button.dart';
 import '../../orders/models/order.dart';
 import '../../orders/widgets/order_status_ui.dart';
@@ -38,7 +39,7 @@ import '../../store/data/supabase_store_repository.dart';
 import '../../store/providers/store_provider.dart';
 import '../../store/widgets/store_realtime_sync.dart';
 
-enum AdminSection { overview, analytics, pricing, orders, inventory }
+enum AdminSection { overview, analytics, pricing, orders, customers, inventory }
 
 String _inventoryError(Object error, String fallback) {
   if (error is StoreValidationException) return error.message;
@@ -69,6 +70,7 @@ extension AdminSectionUi on AdminSection {
     AdminSection.analytics => '/analytics',
     AdminSection.pricing => '/pricing',
     AdminSection.orders => '/orders',
+    AdminSection.customers => '/customers',
     AdminSection.inventory => '/inventory',
   };
 
@@ -77,6 +79,7 @@ extension AdminSectionUi on AdminSection {
     AdminSection.analytics => 'Sales analytics',
     AdminSection.pricing => 'Order pricing & offers',
     AdminSection.orders => 'Order queue',
+    AdminSection.customers => 'Customers',
     AdminSection.inventory => 'Inventory',
   };
 
@@ -85,6 +88,7 @@ extension AdminSectionUi on AdminSection {
     AdminSection.analytics => 'Analytics',
     AdminSection.pricing => 'Pricing',
     AdminSection.orders => 'Orders',
+    AdminSection.customers => 'Customers',
     AdminSection.inventory => 'Inventory',
   };
 
@@ -97,6 +101,7 @@ extension AdminSectionUi on AdminSection {
       'Control minimum ordering, delivery charges, and product offers.',
     AdminSection.orders =>
       'Review fulfilment queues and advance customer order statuses.',
+    AdminSection.customers => 'Find customers and review their order history.',
     AdminSection.inventory =>
       'Search products, update physical stock, and manage the catalogue.',
   };
@@ -106,6 +111,7 @@ extension AdminSectionUi on AdminSection {
     AdminSection.analytics => Icons.analytics_outlined,
     AdminSection.pricing => Icons.local_offer_outlined,
     AdminSection.orders => Icons.receipt_long_outlined,
+    AdminSection.customers => Icons.people_outline_rounded,
     AdminSection.inventory => Icons.inventory_2_outlined,
   };
 
@@ -114,6 +120,7 @@ extension AdminSectionUi on AdminSection {
     AdminSection.analytics => Icons.analytics_rounded,
     AdminSection.pricing => Icons.local_offer_rounded,
     AdminSection.orders => Icons.receipt_long_rounded,
+    AdminSection.customers => Icons.people_rounded,
     AdminSection.inventory => Icons.inventory_2_rounded,
   };
 
@@ -140,6 +147,7 @@ class AdminDashboardScreen extends ConsumerStatefulWidget {
 class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   String _filter = 'Active';
   AdminAnalyticsPeriod _analyticsPeriod = AdminAnalyticsPeriod.daily;
+  DateTime? _analyticsDate;
   bool _refreshing = false;
 
   @override
@@ -149,6 +157,31 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         widget.orderFocusKey != oldWidget.orderFocusKey) {
       _filter = 'Active';
     }
+  }
+
+  Future<void> _chooseAnalyticsDate() async {
+    final today = AdminSalesAnalyticsCalculator.storeDate(DateTime.now());
+    final oldest = ref.read(storeProvider).orders.fold(today, (date, order) {
+      final next = AdminSalesAnalyticsCalculator.storeDate(order.createdAt);
+      return next.isBefore(date) ? next : date;
+    });
+    final selected = _analyticsDate ?? today;
+    final initial = selected.isBefore(oldest) || selected.isAfter(today)
+        ? today
+        : selected;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      currentDate: today,
+      firstDate: oldest,
+      lastDate: today,
+      helpText: 'Choose a sales date',
+    );
+    if (!mounted || date == null) return;
+    setState(() {
+      _analyticsDate = date;
+      _analyticsPeriod = AdminAnalyticsPeriod.daily;
+    });
   }
 
   bool _terminal(OrderStatus status) => {
@@ -281,6 +314,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           filter: _filter,
           onFilterChanged: (value) => setState(() => _filter = value),
           analyticsPeriod: _analyticsPeriod,
+          analyticsDate: _analyticsDate,
+          onChooseAnalyticsDate: _chooseAnalyticsDate,
           onAnalyticsPeriodChanged: (value) =>
               setState(() => _analyticsPeriod = value),
           terminal: _terminal,
@@ -405,6 +440,8 @@ class _DashboardContent extends ConsumerWidget {
     required this.filter,
     required this.onFilterChanged,
     required this.analyticsPeriod,
+    required this.analyticsDate,
+    required this.onChooseAnalyticsDate,
     required this.onAnalyticsPeriodChanged,
     required this.terminal,
     required this.onSignOut,
@@ -422,6 +459,8 @@ class _DashboardContent extends ConsumerWidget {
   final String filter;
   final ValueChanged<String> onFilterChanged;
   final AdminAnalyticsPeriod analyticsPeriod;
+  final DateTime? analyticsDate;
+  final VoidCallback onChooseAnalyticsDate;
   final ValueChanged<AdminAnalyticsPeriod> onAnalyticsPeriodChanged;
   final bool Function(OrderStatus) terminal;
   final VoidCallback onSignOut;
@@ -451,6 +490,7 @@ class _DashboardContent extends ConsumerWidget {
               (order.paidAt ?? order.createdAt).month == now.month,
         )
         .fold<int>(0, (sum, order) => sum + order.totalPaise);
+    final date = analyticsDate ?? AdminSalesAnalyticsCalculator.storeDate(now);
     final sectionBody = switch (section) {
       AdminSection.overview => _OverviewSection(
         ordersToday: ordersToday,
@@ -467,8 +507,14 @@ class _DashboardContent extends ConsumerWidget {
           orders: store.orders,
           period: analyticsPeriod,
           now: now,
+          selectedDate: date,
         ),
-        now: now,
+        date: date,
+        onChooseDate: onChooseAnalyticsDate,
+        dailyOrders: analyticsPeriod == AdminAnalyticsPeriod.daily
+            ? AdminSalesAnalyticsCalculator.ordersForDate(store.orders, date)
+            : const [],
+        onOpenOrder: (order) => _showOrderDetails(context, order),
         onPeriodChanged: onAnalyticsPeriodChanged,
       ),
       AdminSection.pricing => _PricingSection(
@@ -497,6 +543,10 @@ class _DashboardContent extends ConsumerWidget {
         onCancel: (order) =>
             _closeOrder(context, ref, order, nextStatus: OrderStatus.cancelled),
         onMarkPaid: (order) => _markPaymentReceived(context, ref, order),
+      ),
+      AdminSection.customers => CustomerOrderDirectory(
+        orders: store.orders,
+        onOpenOrder: (order) => _showOrderDetails(context, order),
       ),
       AdminSection.inventory => _CategoryInventory(
         categories: store.categories,
@@ -2420,7 +2470,13 @@ class _MetricCard extends StatelessWidget {
   }
 }
 
-class _AdminOrderRow extends StatelessWidget {
+Future<void> _showOrderDetails(BuildContext context, CustomerOrder order) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => _AdminOrderDetailsDialog(order: order),
+    );
+
+class _AdminOrderRow extends ConsumerWidget {
   const _AdminOrderRow({
     required this.order,
     required this.canAdvance,
@@ -2474,7 +2530,7 @@ class _AdminOrderRow extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return KoyasSurface(
       key: Key('admin-order-${order.id}'),
       child: Wrap(
@@ -2583,6 +2639,19 @@ class _AdminOrderRow extends StatelessWidget {
             ),
             icon: const Icon(Icons.visibility_outlined, size: 18),
             label: const Text('View details'),
+          ),
+          OutlinedButton.icon(
+            key: Key('admin-print-order-${order.id}'),
+            onPressed: () {
+              printOrOpenOrderBill(context, ref, order, (message) {
+                if (message != null) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(message)));
+                }
+              });
+            },
+            icon: const Icon(Icons.print_outlined, size: 18),
+            label: const Text('Print bill'),
           ),
           if (_canRecordPayment)
             FilledButton.icon(
@@ -2884,22 +2953,30 @@ class _AdminOrderDetailsDialogState
                         ),
                       ),
                     ),
-                  FilledButton.icon(
-                    key: Key('admin-print-bill-${order.id}'),
-                    onPressed: () {
-                      setState(() => _printError = null);
-                      try {
-                        ref.read(orderBillPrinterProvider)(order);
-                      } catch (error) {
-                        setState(
-                          () => _printError = error is StateError
-                              ? error.message
-                              : 'The bill could not be opened. Please try again.',
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.print_outlined),
-                    label: const Text('Print bill'),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        key: Key('admin-manage-bill-${order.id}'),
+                        onPressed: () => showOrderBill(context, order),
+                        icon: const Icon(Icons.receipt_long_outlined),
+                        label: const Text('Manage bill'),
+                      ),
+                      if (!AppEnvironment.hasSupabaseConfig)
+                        FilledButton.icon(
+                          key: Key('admin-print-bill-${order.id}'),
+                          onPressed: () => printOrOpenOrderBill(
+                            context,
+                            ref,
+                            order,
+                            (message) => setState(() => _printError = message),
+                          ),
+                          icon: const Icon(Icons.print_outlined),
+                          label: const Text('Print bill'),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -3009,18 +3086,24 @@ class _AdminOrderAmountRow extends StatelessWidget {
 class _AdminAnalyticsPanel extends StatelessWidget {
   const _AdminAnalyticsPanel({
     required this.analytics,
-    required this.now,
+    required this.date,
+    required this.onChooseDate,
+    required this.dailyOrders,
+    required this.onOpenOrder,
     required this.onPeriodChanged,
   });
 
   final AdminSalesAnalytics analytics;
-  final DateTime now;
+  final DateTime date;
+  final VoidCallback onChooseDate;
+  final List<CustomerOrder> dailyOrders;
+  final ValueChanged<CustomerOrder> onOpenOrder;
   final ValueChanged<AdminAnalyticsPeriod> onPeriodChanged;
 
   String get _periodLabel => switch (analytics.period) {
-    AdminAnalyticsPeriod.daily => DateFormat('EEEE, d MMMM yyyy').format(now),
-    AdminAnalyticsPeriod.monthly => DateFormat('MMMM yyyy').format(now),
-    AdminAnalyticsPeriod.yearly => DateFormat('yyyy').format(now),
+    AdminAnalyticsPeriod.daily => DateFormat('EEEE, d MMMM yyyy').format(date),
+    AdminAnalyticsPeriod.monthly => DateFormat('MMMM yyyy').format(date),
+    AdminAnalyticsPeriod.yearly => DateFormat('yyyy').format(date),
   };
 
   @override
@@ -3040,6 +3123,12 @@ class _AdminAnalyticsPanel extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             alignment: WrapAlignment.spaceBetween,
             children: [
+              OutlinedButton.icon(
+                key: const Key('admin-analytics-date'),
+                onPressed: onChooseDate,
+                icon: const Icon(Icons.calendar_month_outlined),
+                label: const Text('Choose date'),
+              ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -3093,7 +3182,7 @@ class _AdminAnalyticsPanel extends StatelessWidget {
                     color: AppColors.of(context).success,
                   ),
                   _AnalyticsMetric(
-                    label: 'Orders',
+                    label: 'Paid orders',
                     value: '${analytics.orderCount}',
                     icon: Icons.receipt_long_outlined,
                     color: AppColors.of(context).info,
@@ -3195,6 +3284,29 @@ class _AdminAnalyticsPanel extends StatelessWidget {
                   child: Divider(height: 1),
                 ),
             ],
+          if (analytics.period == AdminAnalyticsPeriod.daily) ...[
+            const SizedBox(height: AppSpacing.xxl),
+            Text(
+              'Orders for this date',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const Text(
+              'Orders placed or paid on this date. Sales use recorded payments.',
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (dailyOrders.isEmpty) const Text('No orders for this date.'),
+            for (final order in dailyOrders)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('Order ${order.displayReference}'),
+                subtitle: Text(
+                  '${order.status.label} · ${order.paymentStatus.adminLabel} · '
+                  '${formatPrice(order.totalPaise)}',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => onOpenOrder(order),
+              ),
+          ],
         ],
       ),
     );

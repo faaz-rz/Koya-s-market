@@ -108,6 +108,38 @@ try {
   admin = await anotherUser(); category = (await owner.query('select id from public.categories where active limit 1')).rows[0].id;
   await owner.query("insert into public.admins(user_id,display_name) values($1,'Concurrency tester')", [admin]);
   await owner.query('update public.store_settings set minimum_order_paise=0');
+  await check('staff bill revisions are private, versioned, and leave order totals intact', async () => {
+    const f = await fixture();
+    const id = await transaction(f.user, c => place(c, f));
+    const lines = [{ name: 'Corrected item', unit: '1 pack', quantity: 2, unit_price_paise: 1200 }];
+    const read = c => c.query('select * from public.order_bill_revisions where order_id=$1 order by revision', [id]);
+    const save = (c, revision, items = lines) => c.query(
+      `insert into public.order_bill_revisions(order_id,revision,reason,items,delivery_charge_paise,discount_paise)
+       values($1,$2,'Count corrected',$3,500,100) returning *`,
+      [id, revision, JSON.stringify(items)],
+    );
+    await assert.rejects(transaction(f.user, c => save(c, 1)), { code: '42501' });
+    await assert.rejects(transaction(admin, c => save(c, 1), 'authenticated', 'aal1', 'password'), { code: '42501' });
+    await assert.rejects(transaction(admin, c => save(c, 1, [{ ...lines[0], quantity: 0 }])), { code: '22023' });
+    const concurrent = await Promise.allSettled(
+      Array.from({ length: 2 }, () => transaction(admin, c => save(c, 1))),
+    );
+    assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 1);
+    assert.equal(concurrent.find(result => result.status === 'rejected').reason.code, 'PT409');
+    const first = (await transaction(admin, read)).rows[0];
+    assert.equal(first.created_by, admin);
+    assert.equal(first.subtotal_paise, 2400);
+    assert.equal(first.total_paise, 2800);
+    await transaction(admin, c => save(c, 2));
+    assert.deepEqual((await transaction(admin, read)).rows.map(row => row.revision), [1, 2]);
+    assert.equal((await transaction(f.user, read)).rowCount, 0);
+    await assert.rejects(transaction(null, read, 'anon'), { code: '42501' });
+    await assert.rejects(transaction(admin, c => c.query(
+      'delete from public.order_bill_revisions where order_id=$1', [id],
+    )), { code: '42501' });
+    assert.equal((await owner.query('select total_paise from public.orders where id=$1', [id])).rows[0].total_paise, 1000);
+    assert.equal(await stock(f.product), 9);
+  });
   await check('12 customers compete for the final unit: exactly one order and no oversell', async () => {
     const f = await fixture(1);
     // Separate slots ensure this verifies product locks, not just slot locking.

@@ -54,6 +54,8 @@ class CustomerOrder {
     required this.status,
     required this.createdAt,
     this.reference,
+    this.customerId,
+    this.billRevision,
     this.customerOrderNumber,
     this.addressText,
     this.deliveryPin,
@@ -69,6 +71,8 @@ class CustomerOrder {
   });
 
   final String id;
+  final String? customerId;
+  final OrderBillRevision? billRevision;
   final List<OrderItemSnapshot> items;
   final FulfilmentType fulfilmentType;
   final DateTime fulfilmentDate;
@@ -105,9 +109,12 @@ class CustomerOrder {
     OrderStatus? status,
     PaymentStatus? paymentStatus,
     DateTime? paidAt,
+    OrderBillRevision? billRevision,
   }) {
     return CustomerOrder(
       id: id,
+      customerId: customerId,
+      billRevision: billRevision ?? this.billRevision,
       items: items,
       fulfilmentType: fulfilmentType,
       fulfilmentDate: fulfilmentDate,
@@ -135,4 +142,26 @@ class CustomerOrder {
       customerOrderNumber: customerOrderNumber,
     );
   }
+}
+
+/// A saved receipt correction. It applies to the printed bill for this order.
+class OrderBillRevision {
+  OrderBillRevision({
+    required this.revision,
+    required this.reason,
+    required this.createdAt,
+    required List<OrderItemSnapshot> items,
+    required this.deliveryChargePaise,
+    required this.discountPaise,
+  }) : items = List.unmodifiable(items);
+
+  final int revision;
+  final String reason;
+  final DateTime createdAt;
+  final List<OrderItemSnapshot> items;
+  final int deliveryChargePaise;
+  final int discountPaise;
+
+  int get subtotalPaise => items.fold(0, (sum, item) => sum + item.totalPaise);
+  int get totalPaise => subtotalPaise + deliveryChargePaise - discountPaise;
 }

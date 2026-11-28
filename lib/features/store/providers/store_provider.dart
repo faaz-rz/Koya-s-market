@@ -723,6 +723,7 @@ class StoreController extends Notifier<StoreState> {
     }
     final order = CustomerOrder(
       id: id,
+      customerId: state.profile?.id,
       customerOrderNumber:
           state.orders.fold<int>(
             0,
@@ -1077,6 +1078,7 @@ class StoreController extends Notifier<StoreState> {
     return [
       CustomerOrder(
         id: 'KOY34621',
+        customerId: 'demo-ayesha',
         customerOrderNumber: 4,
         items: [snapshot(2)],
         fulfilmentType: FulfilmentType.delivery,
@@ -1099,6 +1101,7 @@ class StoreController extends Notifier<StoreState> {
       ),
       CustomerOrder(
         id: 'KOY34620',
+        customerId: 'demo-imran',
         customerOrderNumber: 3,
         items: [snapshot(3)],
         fulfilmentType: FulfilmentType.delivery,
@@ -1121,6 +1124,7 @@ class StoreController extends Notifier<StoreState> {
       ),
       CustomerOrder(
         id: 'KOY34619',
+        customerId: 'demo-customer',
         customerOrderNumber: 2,
         items: pickupItems,
         fulfilmentType: FulfilmentType.pickup,
@@ -1139,6 +1143,7 @@ class StoreController extends Notifier<StoreState> {
       ),
       CustomerOrder(
         id: 'KOY34572',
+        customerId: 'demo-customer',
         customerOrderNumber: 1,
         items: deliveryItems,
         fulfilmentType: FulfilmentType.delivery,
