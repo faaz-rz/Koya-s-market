@@ -54,11 +54,13 @@ abstract final class AdminSalesAnalyticsCalculator {
     required Iterable<CustomerOrder> orders,
     required AdminAnalyticsPeriod period,
     required DateTime now,
+    DateTime? selectedDate,
   }) {
+    final date = selectedDate ?? storeDate(now);
     final periodOrders = orders.where((order) {
       final recognizedAt = order.paidAt ?? order.createdAt;
       return !recognizedAt.isAfter(now) &&
-          _inPeriod(recognizedAt, now, period) &&
+          _inPeriod(storeDate(recognizedAt), date, period) &&
           _countsAsSale(order);
     });
     var orderCount = 0;
@@ -128,6 +130,29 @@ abstract final class AdminSalesAnalyticsCalculator {
       topProducts: List.unmodifiable(topProducts),
     );
   }
+
+  // Koya Stores reports dates in India Standard Time (UTC+05:30).
+  static DateTime storeDate(DateTime instant) {
+    final local = instant.toUtc().add(const Duration(hours: 5, minutes: 30));
+    return DateTime(local.year, local.month, local.day);
+  }
+
+  static List<CustomerOrder> ordersForDate(
+    Iterable<CustomerOrder> orders,
+    DateTime date,
+  ) =>
+      orders
+          .where((order) {
+            final placed = storeDate(order.createdAt);
+            final paymentDate = _countsAsSale(order)
+                ? storeDate(order.paidAt ?? order.createdAt)
+                : null;
+            return _inPeriod(placed, date, AdminAnalyticsPeriod.daily) ||
+                (paymentDate != null &&
+                    _inPeriod(paymentDate, date, AdminAnalyticsPeriod.daily));
+          })
+          .toList(growable: false)
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
   static bool _countsAsSale(CustomerOrder order) =>
       order.status != OrderStatus.cancelled &&

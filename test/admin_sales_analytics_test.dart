@@ -179,6 +179,46 @@ void main() {
     expect(yearly.itemsSold, 11);
   });
 
+  test(
+    'historical day uses India midnight and includes placed or paid orders',
+    () {
+      final orders = [
+        _order(
+          id: 'late-payment',
+          items: const [],
+          createdAt: DateTime.utc(2026, 7, 31, 18),
+          paidAt: DateTime.utc(2026, 7, 31, 18, 30),
+        ),
+        _order(
+          id: 'pending',
+          items: const [],
+          createdAt: DateTime.utc(2026, 7, 31, 18, 45),
+          paymentStatus: PaymentStatus.pending,
+        ),
+        _order(
+          id: 'previous-day',
+          items: const [],
+          createdAt: DateTime.utc(2026, 7, 31, 18, 29),
+        ),
+      ];
+      final date = DateTime(2026, 8, 1);
+      final daily = AdminSalesAnalyticsCalculator.calculate(
+        orders: orders,
+        period: AdminAnalyticsPeriod.daily,
+        now: DateTime.utc(2026, 11, 28),
+        selectedDate: date,
+      );
+      expect(daily.orderCount, 1);
+      expect(
+        AdminSalesAnalyticsCalculator.ordersForDate(
+          orders,
+          date,
+        ).map((order) => order.id),
+        ['pending', 'late-payment'],
+      );
+    },
+  );
+
   test('most ordered products rank by quantity, then sales value', () {
     final analytics = AdminSalesAnalyticsCalculator.calculate(
       orders: [

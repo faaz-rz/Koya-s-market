@@ -71,6 +71,13 @@ final adminRouterProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
+            path: '/customers',
+            builder: (context, state) => const AdminDashboardScreen(
+              section: AdminSection.customers,
+              manageLiveSync: false,
+            ),
+          ),
+          GoRoute(
             path: '/inventory',
             builder: (context, state) => const AdminDashboardScreen(
               section: AdminSection.inventory,

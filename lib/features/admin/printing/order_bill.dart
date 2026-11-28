@@ -45,7 +45,9 @@ String buildOrderBillHtml(CustomerOrder order) {
     _ => null,
   };
   final offerCode = order.offerCode?.trim() ?? '';
-  final rows = order.items.indexed.map((entry) {
+  final revision = order.billRevision;
+  final items = revision?.items ?? order.items;
+  final rows = items.indexed.map((entry) {
     final (index, item) = entry;
     return '<tr>'
         '<td>${index + 1}. ${html(item.name)}'
@@ -58,14 +60,25 @@ String buildOrderBillHtml(CustomerOrder order) {
   // Product discounts are already included in item rates and subtotal.
   // Only the order-level offer is subtracted again below.
   final totals = [
-    amount('Subtotal', order.subtotalPaise),
-    amount('Delivery', order.deliveryChargePaise),
-    if (order.offerDiscountPaise > 0)
+    amount('Subtotal', revision?.subtotalPaise ?? order.subtotalPaise),
+    amount(
+      'Delivery',
+      revision?.deliveryChargePaise ?? order.deliveryChargePaise,
+    ),
+    if (revision != null && revision.discountPaise > 0)
+      amount('Discount', -revision.discountPaise),
+    if (revision == null && order.offerDiscountPaise > 0)
       amount(
         offerCode.isEmpty ? 'Offer discount' : 'Offer ($offerCode)',
         -order.offerDiscountPaise,
       ),
-    amount('TOTAL (INR)', order.totalPaise, total: true),
+    amount(
+      'TOTAL (INR)',
+      revision?.totalPaise ?? order.totalPaise,
+      total: true,
+    ),
+    if (revision != null && order.paymentStatus == PaymentStatus.paid)
+      amount('Payment recorded on order', order.totalPaise),
   ].join();
 
   return '''<!doctype html>
@@ -143,10 +156,11 @@ String buildOrderBillHtml(CustomerOrder order) {
       <h1>KOYA STORES</h1>
       <p>9-1, 43/5, Prashanth Nagar, Langar Houz<br>Hyderabad, Telangana 500008</p>
       <p>Phone: +91 95029 26383</p>
-      <h2>ORDER BILL</h2>
+      <h2>${revision == null ? 'ORDER BILL' : 'REVISED ORDER BILL'}</h2>
     </header>
     <section class="details">
       ${field('Bill no.', order.displayReference)}
+      ${revision == null ? '' : field('Revision', '${revision.revision} · ${DateFormat('dd/MM/yyyy h:mm a').format(revision.createdAt.toLocal())}')}
       ${field('Date', DateFormat('dd/MM/yyyy h:mm a').format(order.createdAt.toLocal()))}
       ${field('Order type', delivery ? 'Home delivery' : 'Store pickup')}
       ${closedWithoutSale == null ? '' : '<p class="status">$closedWithoutSale</p>'}
@@ -167,11 +181,11 @@ String buildOrderBillHtml(CustomerOrder order) {
     </table>
     <section class="summary">
       <table class="totals" aria-label="Bill totals in INR">$totals</table>
-      <p class="count">Items: ${order.items.length} | Qty: ${order.items.fold<int>(0, (sum, item) => sum + item.quantity)}</p>
-      ${order.discountPaise > 0 ? '<p class="savings">You saved INR ${money(order.discountPaise)}</p>' : ''}
-      ${offerCode.isNotEmpty && order.offerDiscountPaise == 0 ? field('Offer', offerCode) : ''}
+      <p class="count">Items: ${items.length} | Qty: ${items.fold<int>(0, (sum, item) => sum + item.quantity)}</p>
+      ${revision == null && order.discountPaise > 0 ? '<p class="savings">You saved INR ${money(order.discountPaise)}</p>' : ''}
+      ${revision == null && offerCode.isNotEmpty && order.offerDiscountPaise == 0 ? field('Offer', offerCode) : ''}
       ${field('Payment', paymentMethod)}
-      <p class="status">$paymentStatus</p>
+      <p class="status">${revision == null ? paymentStatus : 'ORIGINAL ORDER: $paymentStatus'}</p>
       ${order.paidAt == null ? '' : field('Received', DateFormat('dd/MM/yyyy h:mm a').format(order.paidAt!.toLocal()))}
     </section>
     <footer><p>Thank you for shopping with us!</p><p>Please visit again.</p></footer>

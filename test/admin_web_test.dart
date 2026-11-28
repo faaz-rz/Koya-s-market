@@ -1,7 +1,9 @@
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:koyas_supermarket/admin/admin_app.dart';
+import 'package:koyas_supermarket/features/admin/analytics/admin_sales_analytics.dart';
 import 'package:koyas_supermarket/features/admin/printing/order_bill_printer.dart';
 import 'package:koyas_supermarket/features/orders/models/order.dart';
 import 'package:koyas_supermarket/features/store/providers/store_provider.dart';
@@ -666,8 +668,109 @@ void main() {
     await tester.tap(yearly);
     await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(yearly).selected, isTrue);
+    final historicalOrder = ProviderScope.containerOf(
+      tester.element(analytics),
+    ).read(storeProvider).orders.singleWhere((order) => order.id == 'KOY34572');
+    final date = AdminSalesAnalyticsCalculator.storeDate(
+      historicalOrder.createdAt,
+    );
+    await tester.tap(find.byKey(const Key('admin-analytics-date')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.edit_outlined));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(DatePickerDialog),
+        matching: find.byType(TextField),
+      ),
+      DateFormat('MM/dd/yyyy').format(date),
+    );
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(daily).selected, isTrue);
+    expect(find.text('Orders for this date'), findsOneWidget);
+    final historicalRow = find.text('Order KOY34572');
+    await tester.ensureVisible(historicalRow);
+    await tester.tap(historicalRow);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('admin-order-details-dialog-KOY34572')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'customer history opens original order and saves a printable revision',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 860);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final printed = <CustomerOrder>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [orderBillPrinterProvider.overrideWithValue(printed.add)],
+          child: const KoyasAdminApp(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('admin-email')),
+        'staff@koyas.in',
+      );
+      await tester.tap(find.byKey(const Key('admin-login')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('admin-nav-customers')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('admin-customer-search')),
+        '98765-43210',
+      );
+      await tester.tap(find.text('Ezlin'));
+      await tester.pumpAndSettle();
+      expect(find.text('Order KOY34619'), findsOneWidget);
+      expect(find.text('Order KOY34572'), findsOneWidget);
+      await tester.tap(find.text('Order KOY34572'));
+      await tester.pumpAndSettle();
+      final details = find.byKey(
+        const Key('admin-order-details-dialog-KOY34572'),
+      );
+      final original = ProviderScope.containerOf(tester.element(details))
+          .read(storeProvider)
+          .orders
+          .singleWhere((order) => order.id == 'KOY34572');
+      expect(find.textContaining(original.items.first.name), findsOneWidget);
+      await tester.tap(find.byKey(const Key('admin-manage-bill-KOY34572')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit bill'));
+      await tester.pumpAndSettle();
+      final quantity = find.byKey(const Key('staff-bill-quantity-0'));
+      await tester.ensureVisible(quantity);
+      await tester.enterText(quantity, '4');
+      final reason = find.byKey(const Key('staff-bill-reason'));
+      await tester.ensureVisible(reason);
+      await tester.enterText(reason, 'Item count verified at the store');
+      await tester.tap(find.text('Save revision'));
+      await tester.pumpAndSettle();
+      expect(find.text('Revision 1'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('staff-print-bill-version')));
+      expect(printed.single.billRevision?.items.first.quantity, 4);
+      expect(
+        printed.single.items.first.quantity,
+        original.items.first.quantity,
+      );
+      expect(printed.single.totalPaise, original.totalPaise);
+      await tester.tap(find.text('Revision 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Original bill').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('staff-print-bill-version')));
+      expect(printed.last.billRevision, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('admin operates delivery details, closures, and cash payments', (
     tester,
