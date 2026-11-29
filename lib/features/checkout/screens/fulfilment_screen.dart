@@ -36,7 +36,7 @@ class FulfilmentScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: AppSpacing.xxxl),
                   Text(
-                    'Choose fulfilment',
+                    'Choose order type',
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const SizedBox(height: AppSpacing.sm),

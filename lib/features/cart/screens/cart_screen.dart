@@ -378,7 +378,7 @@ class _CartCheckoutBar extends StatelessWidget {
                   const SizedBox(height: AppSpacing.sm),
                 ],
                 KoyasButton(
-                  label: 'Choose fulfilment',
+                  label: 'Choose order type',
                   icon: Icons.arrow_forward_rounded,
                   onPressed: shortfall <= 0
                       ? () => context.push('/checkout/fulfilment')

@@ -269,6 +269,7 @@ class _MarketBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final text = Theme.of(context).textTheme;
     return Material(
       color: const Color(0xFF183E2C),
@@ -310,12 +311,14 @@ class _MarketBanner extends StatelessWidget {
             );
             final illustration = ExcludeSemantics(
               child: SizedBox(
-                width: constraints.maxWidth > 520 ? 152 : 110,
+                width: constraints.maxWidth > 520 ? 200 : 110,
                 height: constraints.maxWidth > 520 ? 152 : 110,
                 child: DecoratedBox(
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Color(0xFF577854),
+                    color: colors.isDark
+                        ? const Color(0xFF49674D)
+                        : const Color(0xFF577854),
                   ),
                   child: Image.asset(
                     'assets/category_images/fresh-produce.png',

@@ -80,7 +80,7 @@ void main() {
     expect(find.text('1 item'), findsOneWidget);
     final fulfilmentButton = find.widgetWithText(
       KoyasButton,
-      'Choose fulfilment',
+      'Choose order type',
     );
     expect(fulfilmentButton, findsOneWidget);
     await tester.ensureVisible(fulfilmentButton);
