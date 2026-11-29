@@ -350,7 +350,7 @@ class _OrderSummary extends ConsumerWidget {
             ),
           const SizedBox(height: AppSpacing.lg),
           KoyasButton(
-            label: 'Choose fulfilment',
+            label: 'Choose order type',
             icon: Icons.arrow_forward_rounded,
             onPressed: shortfall <= 0
                 ? () => context.push('/checkout/fulfilment')
