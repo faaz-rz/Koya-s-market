@@ -61,16 +61,7 @@ void main() {
           );
           final state = container.read(storeProvider);
           final picker = find.byKey(const Key('admin-category-picker'));
-          await tester.scrollUntilVisible(
-            picker,
-            350,
-            scrollable: find
-                .descendant(
-                  of: find.byType(CustomScrollView),
-                  matching: find.byType(Scrollable),
-                )
-                .first,
-          );
+          await tester.ensureVisible(picker);
           await tester.pumpAndSettle();
           expect(
             find.descendant(of: picker, matching: find.byType(CategoryPicture)),

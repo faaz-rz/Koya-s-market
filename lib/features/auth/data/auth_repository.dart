@@ -61,6 +61,13 @@ class AuthRepository {
 
   User? get currentUser => _client.auth.currentUser;
 
+  bool get hasEmailVerification =>
+      (currentUser?.phone ?? '').isEmpty &&
+      _client.auth.mfa
+          .getAuthenticatorAssuranceLevel()
+          .currentAuthenticationMethods
+          .any((method) => method.method == AMRMethod.otp);
+
   int otpResendSeconds(String email) => _sendLimiter.remainingSeconds(email);
 
   Future<void> sendEmailOtp(String email, {bool shouldCreateUser = true}) =>
@@ -87,18 +94,6 @@ class AuthRepository {
         .timeout(requestTimeout);
     final user = response.user;
     if (user == null) throw const AuthException('Unable to verify this code.');
-    return user;
-  }
-
-  Future<User> signInWithPassword({
-    required String email,
-    required String password,
-  }) async {
-    final response = await _client.auth
-        .signInWithPassword(email: email.trim(), password: password)
-        .timeout(requestTimeout);
-    final user = response.user;
-    if (user == null) throw const AuthException('Unable to sign in.');
     return user;
   }
 

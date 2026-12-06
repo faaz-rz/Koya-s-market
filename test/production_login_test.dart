@@ -27,13 +27,16 @@ http.Response reply(Object data, [int status = 200]) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
-Map<String, dynamic> signedIn() {
+Map<String, dynamic> signedIn({String method = 'otp'}) {
   final claims = base64Url.encode(
     utf8.encode(
       jsonEncode({
         'exp': 4102444800,
         'sub': 'alice',
         'session_id': 'test-session',
+        'amr': [
+          {'method': method, 'timestamp': 1791158400},
+        ],
       }),
     ),
   );

@@ -89,13 +89,7 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
     setState(() => _loading = true);
     final auth = _auth;
     try {
-      if (!await auth.isApprovedAdmin()) {
-        await auth.signOut();
-        throw const StoreValidationException(
-          'This account is not approved for staff access.',
-        );
-      }
-      await _openDashboard(auth);
+      await _finishSignIn(auth);
     } catch (error) {
       _showError(error);
     } finally {
@@ -107,7 +101,9 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
     if (_loading) return;
     // A code may have succeeded before a later staff-access/store request
     // failed. Resume that session instead of replaying a consumed email code.
-    if (_remote && _auth.currentUser != null) {
+    if (_remote &&
+        _auth.currentUser != null &&
+        (_step == _AdminLoginStep.email || _auth.hasEmailVerification)) {
       await _resumeSignedInAdmin();
       return;
     }
@@ -131,38 +127,61 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
     try {
       switch (_step) {
         case _AdminLoginStep.email:
-          await auth.sendEmailOtp(
-            _emailController.text,
-            // Email verification creates the account; the database alone
-            // decides whether a preapproved address receives staff access.
-            shouldCreateUser: true,
-          );
-          if (mounted) {
-            _startResendTimer();
-            setState(() {
-              _step = _AdminLoginStep.emailOtp;
-              _message = 'A six-digit code was sent to your staff email.';
-            });
-          }
+          await _requestCode(auth, shouldCreateUser: true);
         case _AdminLoginStep.emailOtp:
           await auth.verifyEmailOtp(
             email: _emailController.text,
             token: _otpController.text,
           );
-          if (!await auth.isApprovedAdmin()) {
-            await auth.signOut();
-            throw const StoreValidationException(
-              'This account is not approved for staff access.',
-            );
-          }
+          if (!mounted) return;
           _otpController.clear();
-          await _openDashboard(auth);
+          await _finishSignIn(auth);
       }
     } catch (error) {
       _showError(error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _requestCode(
+    AuthRepository auth, {
+    required bool shouldCreateUser,
+  }) async {
+    await auth.sendEmailOtp(
+      _emailController.text,
+      shouldCreateUser: shouldCreateUser,
+    );
+    if (!mounted) return;
+    _startResendTimer();
+    setState(() {
+      _step = _AdminLoginStep.emailOtp;
+      _message = 'A six-digit code was sent to your staff email.';
+      _messageIsError = false;
+    });
+  }
+
+  Future<void> _finishSignIn(AuthRepository auth) async {
+    final userId = auth.currentUser?.id;
+    final approved = userId != null && await auth.isApprovedAdmin();
+    if (!mounted) return;
+    if (auth.currentUser?.id != userId) {
+      throw const AuthException('Your session changed. Sign in again.');
+    }
+    if (!approved) {
+      await auth.signOut();
+      throw const StoreValidationException(
+        'This account is not approved for staff access.',
+      );
+    }
+    if (!auth.hasEmailVerification) {
+      if (_step == _AdminLoginStep.emailOtp) {
+        throw const AuthException('Verify your staff email again.');
+      }
+      await _requestCode(auth, shouldCreateUser: false);
+      return;
+    }
+    await _openDashboard(auth);
   }
 
   Future<void> _openDashboard(AuthRepository auth) async {
@@ -221,7 +240,10 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
     if (_loading || _resendSeconds > 0) return;
     setState(() => _loading = true);
     try {
-      await _auth.sendEmailOtp(_emailController.text);
+      await _auth.sendEmailOtp(
+        _emailController.text,
+        shouldCreateUser: _auth.currentUser == null,
+      );
       if (!mounted) return;
       _startResendTimer();
       setState(() {
@@ -267,8 +289,12 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
           ? 'Open staff dashboard demo'
           : 'Production configuration required';
     }
-    if (_auth.currentUser != null) return 'Open staff dashboard';
+    if (_auth.currentUser != null && _auth.hasEmailVerification) {
+      return 'Open staff dashboard';
+    }
     return switch (_step) {
+      _AdminLoginStep.email when _auth.currentUser != null =>
+        'Send verification code',
       _AdminLoginStep.email => 'Send secure code',
       _AdminLoginStep.emailOtp => 'Verify email',
     };
@@ -321,7 +347,10 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
                         TextFormField(
                           key: const Key('admin-email'),
                           controller: _emailController,
-                          enabled: !_loading && _step == _AdminLoginStep.email,
+                          enabled:
+                              !_loading &&
+                              _step == _AdminLoginStep.email &&
+                              (!configured || _auth.currentUser == null),
                           keyboardType: TextInputType.emailAddress,
                           autocorrect: false,
                           enableSuggestions: false,
@@ -355,7 +384,7 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
                             autofillHints: const [AutofillHints.oneTimeCode],
                             decoration: InputDecoration(
                               labelText: 'Email verification code',
-                              prefixIcon: const Icon(Icons.password_rounded),
+                              prefixIcon: const Icon(Icons.pin_outlined),
                             ),
                             validator: (value) =>
                                 RegExp(r'^\d{6}$').hasMatch(value?.trim() ?? '')
@@ -401,7 +430,8 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
                                   : 'Resend email code',
                             ),
                           ),
-                        if (_step != _AdminLoginStep.email) ...[
+                        if (_step != _AdminLoginStep.email ||
+                            (configured && _auth.currentUser != null)) ...[
                           const SizedBox(height: AppSpacing.sm),
                           TextButton(
                             key: const Key('admin-use-another-email'),
@@ -422,7 +452,7 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
                             Expanded(
                               child: Text(
                                 configured
-                                    ? 'Sign in with your approved staff email and its verification code. The dashboard stays open until you sign out.'
+                                    ? 'Staff access requires a code from your approved email.'
                                     : AppEnvironment.allowAdminDemo
                                     ? 'Demo mode uses sample data and cannot change the live store.'
                                     : 'This release is locked because Supabase production configuration is missing.',

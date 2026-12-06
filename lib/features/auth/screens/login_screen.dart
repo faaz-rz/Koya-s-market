@@ -10,7 +10,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/config/app_environment.dart';
 import '../../../core/services/network_status.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/koyas_button.dart';
 import '../../../core/widgets/koyas_logo.dart';
@@ -257,49 +256,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  Future<void> _openPlayReviewLogin() async {
-    if (_loading) return;
-    final credentials = await showDialog<_PasswordCredentials>(
-      context: context,
-      animationStyle: AppMotion.dialogStyle(context),
-      builder: (context) => const _PlayReviewLoginDialog(),
-    );
-    if (credentials == null || !mounted) return;
-    setState(() {
-      _loading = true;
-      _authMessage = null;
-      _messageIsError = false;
-    });
-    try {
-      await _auth!.signInWithPassword(
-        email: credentials.email,
-        password: credentials.password,
-      );
-      if (!mounted) return;
-      setState(() {
-        _verified = true;
-        _emailController.text = _auth!.currentUser?.email ?? credentials.email;
-      });
-      await _completeRemoteSignIn();
-    } catch (error) {
-      if (mounted) {
-        if (_verified) {
-          _showError(error);
-        } else {
-          setState(() {
-            _authMessage = connectionFailureMessage(
-              error,
-              'Reviewer credentials were not accepted. Check them and try again.',
-            );
-            _messageIsError = true;
-          });
-        }
-      }
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
   Future<void> _openPrivacyPolicy() async {
     final uri = Uri.tryParse(AppEnvironment.privacyPolicyUrl);
     if (uri == null || !uri.isScheme('https')) {
@@ -428,7 +384,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         autofillHints: const [AutofillHints.oneTimeCode],
                         decoration: const InputDecoration(
                           labelText: 'Verification code',
-                          prefixIcon: Icon(Icons.password_rounded),
+                          prefixIcon: Icon(Icons.pin_outlined),
                         ),
                         validator: (value) {
                           if (!_otpSent) return null;
@@ -493,17 +449,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ? null
                           : _continue,
                     ),
-                    if (_remote &&
-                        !_verified &&
-                        AppEnvironment.enablePlayReviewLogin) ...[
-                      const SizedBox(height: AppSpacing.sm),
-                      TextButton.icon(
-                        key: const Key('play-review-login'),
-                        onPressed: _loading ? null : _openPlayReviewLogin,
-                        icon: const Icon(Icons.fact_check_outlined),
-                        label: const Text('App review access'),
-                      ),
-                    ],
                     const SizedBox(height: AppSpacing.sm),
                     TextButton.icon(
                       key: const Key('login-privacy-policy'),
@@ -538,113 +483,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _PasswordCredentials {
-  const _PasswordCredentials({required this.email, required this.password});
-
-  final String email;
-  final String password;
-}
-
-class _PlayReviewLoginDialog extends StatefulWidget {
-  const _PlayReviewLoginDialog();
-
-  @override
-  State<_PlayReviewLoginDialog> createState() => _PlayReviewLoginDialogState();
-}
-
-class _PlayReviewLoginDialogState extends State<_PlayReviewLoginDialog> {
-  final _formKey = GlobalKey<FormState>();
-  final _email = TextEditingController();
-  final _password = TextEditingController();
-  bool _obscurePassword = true;
-
-  @override
-  void dispose() {
-    _email.dispose();
-    _password.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (!_formKey.currentState!.validate()) return;
-    Navigator.of(context).pop(
-      _PasswordCredentials(email: _email.text.trim(), password: _password.text),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('App review access'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'This sign-in is reserved for the reusable review account supplied through Google Play Console.',
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              TextFormField(
-                key: const Key('play-review-email'),
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
-                decoration: const InputDecoration(labelText: 'Reviewer email'),
-                validator: (value) {
-                  final email = value?.trim() ?? '';
-                  return email.contains('@') && email.contains('.')
-                      ? null
-                      : 'Enter the reviewer email';
-                },
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextFormField(
-                key: const Key('play-review-password'),
-                controller: _password,
-                obscureText: _obscurePassword,
-                autofillHints: const [AutofillHints.password],
-                onFieldSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: 'Reviewer password',
-                  suffixIcon: IconButton(
-                    tooltip: _obscurePassword
-                        ? 'Show password'
-                        : 'Hide password',
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
-                  ),
-                ),
-                validator: (value) => (value?.length ?? 0) >= 8
-                    ? null
-                    : 'Enter the reviewer password',
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('play-review-submit'),
-          onPressed: _submit,
-          child: const Text('Sign in'),
-        ),
-      ],
     );
   }
 }
