@@ -133,7 +133,7 @@ void main() {
         router.go(route.path);
         await tester.pumpAndSettle();
         if (_playListing && route.name == 'cart') {
-          await tester.ensureVisible(find.text('Choose fulfilment'));
+          await tester.ensureVisible(find.text('Choose order type'));
           await tester.pumpAndSettle();
         }
         if (_playListing && route.name == 'profile') {
